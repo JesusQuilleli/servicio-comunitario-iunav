@@ -122,6 +122,25 @@ describe('subida de evidencia', () => {
     await expect(existe('evidencias')).resolves.toBe(false);
   });
 
+  it('rechaza un archivo con cabecera MIME image/png pero contenido binario falso', async () => {
+    const token = await tokenDe('estudiante');
+    const res = await api()
+      .post('/api/bitacoras')
+      .set(auth(token))
+      .field('tipo', 'social')
+      .field('fecha', '2026-04-06')
+      .field('descripcion', 'Intento con HTML disfrazado de PNG')
+      .field('horas', '2')
+      .attach('evidencia', Buffer.from('<script>alert(1)</script>'), {
+        filename: 'falso.png',
+        contentType: 'image/png',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/formato declarado|no permitido/i);
+    await expect(existe('evidencias')).resolves.toBe(false);
+  });
+
   it('no crea el registro cuando la evidencia es valida pero los datos no', async () => {
     const token = await tokenDe('estudiante');
     const res = await api()
@@ -561,6 +580,69 @@ describe('limite diario y metas 90/30', () => {
       .field('horas', '1');
     expect(excedido.status).toBe(400);
     expect(excedido.body.message).toMatch(/impacto social o ambiental/i);
+  });
+
+  it('bloquea la edicion si al subir las horas se supera la meta de trabajo directo', async () => {
+    const { pool } = await import('../src/db/pool.js');
+    await pool.query('update configuracion_sistema set horas_directas = 6');
+    await pool.query(
+      `update bitacoras_comunitario set horas_invertidas = 5, estado = 'aprobado'
+        where id_bitacora = $1`,
+      [datos.bitacoraPendiente]
+    );
+
+    const token = await tokenDe('estudiante');
+    const creado = await api()
+      .post('/api/bitacoras')
+      .set(auth(token))
+      .field('tipo', 'comunitario')
+      .field('fecha', '2026-04-10')
+      .field('descripcion', 'Una hora valida')
+      .field('horas', '1')
+      .field('semana', '6')
+      .field('idGrupo', datos.grupo);
+    expect(creado.status).toBe(201);
+
+    const editado = await api()
+      .patch(`/api/bitacoras/${creado.body.registro.id}`)
+      .set(auth(token))
+      .field('fecha', '2026-04-10')
+      .field('descripcion', 'Intento subir a 3h pasando la meta')
+      .field('horas', '3');
+
+    expect(editado.status).toBe(400);
+    expect(editado.body.message).toMatch(/meta de trabajo directo/i);
+  });
+
+  it('bloquea al tutor cuando aprobar un segundo registro pendiente supera la meta', async () => {
+    const { pool } = await import('../src/db/pool.js');
+    await pool.query('update configuracion_sistema set horas_impacto = 5');
+
+    const tokenEst = await tokenDe('estudiante');
+    const r1 = await api()
+      .post('/api/bitacoras')
+      .set(auth(tokenEst))
+      .send({ tipo: 'social', fecha: '2026-04-11', descripcion: 'Registro 1', horas: 4 });
+    const r2 = await api()
+      .post('/api/bitacoras')
+      .set(auth(tokenEst))
+      .send({ tipo: 'social', fecha: '2026-04-12', descripcion: 'Registro 2', horas: 4 });
+    expect(r1.status).toBe(201);
+    expect(r2.status).toBe(201);
+
+    const tokenTutor = await tokenDe('tutor');
+    const ok1 = await api()
+      .patch(`/api/bitacoras/${r1.body.registro.id}/estado`)
+      .set(auth(tokenTutor))
+      .send({ tipo: 'social', estado: 'aprobado' });
+    expect(ok1.status).toBe(200);
+
+    const ok2 = await api()
+      .patch(`/api/bitacoras/${r2.body.registro.id}/estado`)
+      .set(auth(tokenTutor))
+      .send({ tipo: 'social', estado: 'aprobado' });
+    expect(ok2.status).toBe(400);
+    expect(ok2.body.message).toMatch(/meta de impacto/i);
   });
 
   it('no acepta fecha futura', async () => {

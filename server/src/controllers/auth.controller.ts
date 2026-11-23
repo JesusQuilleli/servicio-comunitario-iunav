@@ -35,6 +35,10 @@ const registerSchema = z.object({
   email: z.string().email('Correo electrónico inválido'),
   password: passwordSchema,
   rol: z.enum(['admin', 'coordinador', 'tutor', 'estudiante']),
+  carrera: z
+    .union([z.string().trim().max(120), z.null()])
+    .optional()
+    .transform((v) => (v == null || v === '' ? null : v)),
 });
 
 const cambiarPasswordSchema = z
@@ -145,6 +149,7 @@ export async function register(
       email: body.email.trim().toLowerCase(),
       passwordHash,
       rol: body.rol,
+      carrera: body.rol === 'estudiante' ? (body.carrera ?? null) : null,
     });
 
     res.status(201).json({ usuario: mapUsuarioPublico(creado) });

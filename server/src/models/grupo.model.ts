@@ -17,6 +17,9 @@ export interface FilaGrupo {
   tutorNombre: string | null;
   coordinadorId: string | null;
   coordinadorNombre: string | null;
+  comunidadBeneficiaria: string | null;
+  tutorComunitarioNombre: string | null;
+  tutorComunitarioContacto: string | null;
   proyectoEscritoUrl: string | null;
   diapositivasUrl: string | null;
   integrantes: number;
@@ -30,13 +33,33 @@ export interface FilaIntegrante {
   nombreCompleto: string;
   cedula: string;
   email: string;
+  carrera: string | null;
   activo: boolean;
   estadoFinal: EstadoFinal | null;
   horasAprobadas: number;
   horasPendientes: number;
 }
 
-export type DetalleGrupo = FilaGrupo & { listaIntegrantes: FilaIntegrante[] };
+export interface FilaBitacoraGrupo {
+  id: string;
+  idEstudiante: string;
+  estudianteNombre: string;
+  tipo: 'comunitario' | 'social' | 'ambiental';
+  semana: number | null;
+  fecha: string;
+  descripcion: string;
+  horas: number;
+  evidenciaUrl: string | null;
+  estado: 'pendiente' | 'aprobado' | 'rechazado' | 'corregir';
+  comentarioTutor: string | null;
+  validadoPorNombre: string | null;
+  validadoEn: string | null;
+}
+
+export type DetalleGrupo = FilaGrupo & {
+  listaIntegrantes: FilaIntegrante[];
+  bitacoras: FilaBitacoraGrupo[];
+};
 
 interface GrupoRow {
   id_grupo: string;
@@ -48,6 +71,9 @@ interface GrupoRow {
   tutor_nombre: string | null;
   id_coordinador: string | null;
   coordinador_nombre: string | null;
+  comunidad_beneficiaria: string | null;
+  tutor_comunitario_nombre: string | null;
+  tutor_comunitario_contacto: string | null;
   proyecto_escrito_url: string | null;
   diapositivas_url: string | null;
   creado_en: string;
@@ -66,6 +92,9 @@ const SELECT_GRUPO = `
          t.nombre_completo as tutor_nombre,
          g.id_coordinador,
          c.nombre_completo as coordinador_nombre,
+         g.comunidad_beneficiaria,
+         g.tutor_comunitario_nombre,
+         g.tutor_comunitario_contacto,
          g.proyecto_escrito_url,
          g.diapositivas_url,
          g.creado_en::text as creado_en,
@@ -92,6 +121,9 @@ function mapGrupo(row: GrupoRow): FilaGrupo {
     tutorNombre: row.tutor_nombre,
     coordinadorId: row.id_coordinador,
     coordinadorNombre: row.coordinador_nombre,
+    comunidadBeneficiaria: row.comunidad_beneficiaria ?? null,
+    tutorComunitarioNombre: row.tutor_comunitario_nombre ?? null,
+    tutorComunitarioContacto: row.tutor_comunitario_contacto ?? null,
     proyectoEscritoUrl: row.proyecto_escrito_url,
     diapositivasUrl: row.diapositivas_url,
     integrantes: row.integrantes,
@@ -148,6 +180,7 @@ async function obtenerIntegrantes(idGrupo: string): Promise<FilaIntegrante[]> {
     nombre_completo: string;
     cedula: string;
     email: string;
+    carrera: string | null;
     activo: boolean;
     estado_final: EstadoFinal | null;
     horas_aprobadas: string;
@@ -157,6 +190,7 @@ async function obtenerIntegrantes(idGrupo: string): Promise<FilaIntegrante[]> {
             u.nombre_completo,
             u.cedula,
             u.email,
+            u.carrera,
             u.activo,
             ig.estado_final,
             coalesce((select sum(b.horas_invertidas) from bitacoras_comunitario b
@@ -176,6 +210,7 @@ async function obtenerIntegrantes(idGrupo: string): Promise<FilaIntegrante[]> {
     nombreCompleto: r.nombre_completo,
     cedula: r.cedula,
     email: r.email,
+    carrera: r.carrera ?? null,
     activo: r.activo,
     estadoFinal: r.estado_final,
     horasAprobadas: Number(r.horas_aprobadas),
@@ -183,10 +218,85 @@ async function obtenerIntegrantes(idGrupo: string): Promise<FilaIntegrante[]> {
   }));
 }
 
+async function obtenerBitacorasGrupo(idGrupo: string): Promise<FilaBitacoraGrupo[]> {
+  const { rows } = await pool.query<{
+    id: string;
+    id_estudiante: string;
+    estudiante_nombre: string;
+    tipo: 'comunitario' | 'social' | 'ambiental';
+    semana: number | null;
+    fecha: string;
+    descripcion: string;
+    horas: string;
+    evidencia_url: string | null;
+    estado: 'pendiente' | 'aprobado' | 'rechazado' | 'corregir';
+    comentario_tutor: string | null;
+    validado_por_nombre: string | null;
+    validado_en: string | null;
+  }>(
+    `select b.id_bitacora as id,
+            b.id_estudiante,
+            u.nombre_completo as estudiante_nombre,
+            'comunitario'::text as tipo,
+            b.numero_semana as semana,
+            b.fecha_actividad::text as fecha,
+            b.descripcion,
+            b.horas_invertidas::text as horas,
+            b.evidencia_foto_url as evidencia_url,
+            b.estado,
+            b.comentario_tutor,
+            v.nombre_completo as validado_por_nombre,
+            b.validado_en::text as validado_en
+     from bitacoras_comunitario b
+     join usuarios u on u.id_usuario = b.id_estudiante
+     left join usuarios v on v.id_usuario = b.validado_por
+     where b.id_grupo = $1
+     union all
+     select c.id_registro as id,
+            c.id_estudiante,
+            u.nombre_completo as estudiante_nombre,
+            c.tipo,
+            null::int as semana,
+            c.fecha_actividad::text as fecha,
+            c.descripcion,
+            c.horas_invertidas::text as horas,
+            c.evidencia_foto_url as evidencia_url,
+            c.estado,
+            c.comentario_tutor,
+            v2.nombre_completo as validado_por_nombre,
+            c.validado_en::text as validado_en
+     from control_servicios_institucionales c
+     join integrantes_grupo ig on ig.id_estudiante = c.id_estudiante and ig.id_grupo = $1
+     join usuarios u on u.id_usuario = c.id_estudiante
+     left join usuarios v2 on v2.id_usuario = c.validado_por
+     order by fecha desc`,
+    [idGrupo]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    idEstudiante: r.id_estudiante,
+    estudianteNombre: r.estudiante_nombre,
+    tipo: r.tipo,
+    semana: r.semana,
+    fecha: r.fecha,
+    descripcion: r.descripcion,
+    horas: Number(r.horas),
+    evidenciaUrl: r.evidencia_url,
+    estado: r.estado,
+    comentarioTutor: r.comentario_tutor,
+    validadoPorNombre: r.validado_por_nombre,
+    validadoEn: r.validado_en,
+  }));
+}
+
 export async function obtenerGrupo(idGrupo: string): Promise<DetalleGrupo | null> {
   const { rows } = await pool.query<GrupoRow>(`${SELECT_GRUPO} where g.id_grupo = $1`, [idGrupo]);
   if (!rows[0]) return null;
-  return { ...mapGrupo(rows[0]), listaIntegrantes: await obtenerIntegrantes(idGrupo) };
+  const [listaIntegrantes, bitacoras] = await Promise.all([
+    obtenerIntegrantes(idGrupo),
+    obtenerBitacorasGrupo(idGrupo),
+  ]);
+  return { ...mapGrupo(rows[0]), listaIntegrantes, bitacoras };
 }
 
 /**
@@ -242,6 +352,9 @@ export interface DatosGrupo {
   periodoId: number | null;
   tutorId: string | null;
   coordinadorId: string | null;
+  comunidadBeneficiaria?: string | null;
+  tutorComunitarioNombre?: string | null;
+  tutorComunitarioContacto?: string | null;
   estado: EstadoGrupo;
   integrantesIds: string[];
 }
@@ -324,10 +437,20 @@ export async function crearGrupo(datos: DatosGrupo): Promise<string> {
     // nombre dejaria el grupo sin documentos y con archivos huerfanos en disco.
     const { rows } = await client.query<{ id_grupo: string }>(
       `insert into grupos_proyectos
-         (nombre_proyecto, id_periodo, id_tutor, id_coordinador, estado)
-       values ($1, $2, $3, $4, $5)
+         (nombre_proyecto, id_periodo, id_tutor, id_coordinador,
+          comunidad_beneficiaria, tutor_comunitario_nombre, tutor_comunitario_contacto, estado)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
        returning id_grupo`,
-      [datos.nombreProyecto, datos.periodoId, datos.tutorId, datos.coordinadorId, datos.estado]
+      [
+        datos.nombreProyecto,
+        datos.periodoId,
+        datos.tutorId,
+        datos.coordinadorId,
+        datos.comunidadBeneficiaria ?? null,
+        datos.tutorComunitarioNombre ?? null,
+        datos.tutorComunitarioContacto ?? null,
+        datos.estado,
+      ]
     );
     const idGrupo = rows[0].id_grupo;
 
@@ -373,9 +496,22 @@ export async function actualizarGrupo(idGrupo: string, datos: DatosGrupo): Promi
            id_periodo = $3,
            id_tutor = $4,
            id_coordinador = $5,
-           estado = $6
+           comunidad_beneficiaria = $6,
+           tutor_comunitario_nombre = $7,
+           tutor_comunitario_contacto = $8,
+           estado = $9
        where id_grupo = $1`,
-      [idGrupo, datos.nombreProyecto, datos.periodoId, datos.tutorId, datos.coordinadorId, datos.estado]
+      [
+        idGrupo,
+        datos.nombreProyecto,
+        datos.periodoId,
+        datos.tutorId,
+        datos.coordinadorId,
+        datos.comunidadBeneficiaria ?? null,
+        datos.tutorComunitarioNombre ?? null,
+        datos.tutorComunitarioContacto ?? null,
+        datos.estado,
+      ]
     );
 
     const idsActuales = new Set(datos.integrantesIds);

@@ -60,6 +60,8 @@ export async function descargarArchivo(
 
     res.setHeader('Content-Type', contentTypeDe(ruta));
     res.setHeader('Content-Length', contenido.length);
+    res.setHeader('Content-Disposition', `inline; filename="${nombre}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.send(contenido);
   } catch (err) {

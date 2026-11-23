@@ -131,6 +131,20 @@ describe('GET /api/auth/me', () => {
     const res = await api().get('/api/auth/me').set(auth(`${tokenEstudiante.split('.')[0]}.${alterado}.${payload}`));
     expect(res.status).toBe(401);
   });
+
+  it('corta el acceso de inmediato con 401 si la cuenta es desactivada tras emitir el token', async () => {
+    const tokenTutor = await tokenDe('tutor');
+    const tokenAdmin = await tokenDe('admin');
+
+    const desactivar = await api()
+      .patch(`/api/usuarios/${datos.tutorA}/activo`)
+      .set(auth(tokenAdmin))
+      .send({ activo: false });
+    expect(desactivar.status).toBe(200);
+
+    const res = await api().get('/api/grupos').set(auth(tokenTutor));
+    expect(res.status).toBe(401);
+  });
 });
 
 describe('POST /api/auth/register', () => {

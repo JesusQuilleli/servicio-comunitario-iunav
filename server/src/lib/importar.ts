@@ -6,6 +6,7 @@ export interface FilaImportacion {
   nombreCompleto: string;
   cedula: string;
   email: string;
+  carrera?: string | null;
   grupo: string | null;
 }
 
@@ -63,7 +64,7 @@ export async function leerPlantilla(buffer: Buffer): Promise<FilaImportacion[]> 
   }
 
   let filaCabecera = 0;
-  let columnas: Partial<Record<'nombreCompleto' | 'cedula' | 'email' | 'grupo', number>> = {};
+  let columnas: Partial<Record<'nombreCompleto' | 'cedula' | 'email' | 'carrera' | 'grupo', number>> = {};
   for (let i = 1; i <= Math.min(hoja.rowCount, 10); i++) {
     const fila = hoja.getRow(i);
     const encontradas: typeof columnas = {};
@@ -72,6 +73,7 @@ export async function leerPlantilla(buffer: Buffer): Promise<FilaImportacion[]> 
       if (clave === 'nombrecompleto') encontradas.nombreCompleto = numero;
       else if (clave === 'cedula') encontradas.cedula = numero;
       else if (clave === 'email' || clave === 'correo') encontradas.email = numero;
+      else if (clave === 'carrera' || clave === 'especialidad') encontradas.carrera = numero;
       else if (clave === 'grupo') encontradas.grupo = numero;
     });
     if (encontradas.nombreCompleto && encontradas.email) {
@@ -96,6 +98,7 @@ export async function leerPlantilla(buffer: Buffer): Promise<FilaImportacion[]> 
       nombreCompleto: normalizar(fila.getCell(columnas.nombreCompleto as number)),
       cedula: normalizar(fila.getCell(columnas.cedula as number)),
       email: normalizar(fila.getCell(columnas.email as number)).toLowerCase(),
+      carrera: columnas.carrera ? normalizar(fila.getCell(columnas.carrera)) || null : null,
       grupo: columnas.grupo ? normalizar(fila.getCell(columnas.grupo)) || null : null,
     };
     const vacia = !registro.nombreCompleto && !registro.cedula && !registro.email;

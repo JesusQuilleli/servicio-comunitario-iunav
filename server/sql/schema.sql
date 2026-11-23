@@ -14,13 +14,12 @@ create table if not exists usuarios (
   id_usuario uuid primary key default gen_random_uuid(),
   nombre_completo text not null,
   cedula text not null unique,
-  email text not null unique,
+  email text not null unique check (email = lower(email)),
   password_hash text not null,
-  -- El admin puede restablecer la clave y dejar una temporal: mientras siga en
-  -- true, el usuario solo puede cambiar su contraseña (ver `middleware/auth.ts`).
   password_temporal boolean not null default false,
   password_cambiado_en timestamptz,
   rol text not null check (rol in ('admin', 'coordinador', 'tutor', 'estudiante')),
+  carrera text,
   firma_url text,
   sello_url text,
   activo boolean not null default true,
@@ -34,7 +33,7 @@ create table if not exists periodos_academicos (
   id_periodo serial primary key,
   nombre_periodo text not null,
   fecha_inicio date not null,
-  fecha_fin date not null,
+  fecha_fin date not null check (fecha_fin >= fecha_inicio),
   activo boolean not null default true
 );
 
@@ -47,6 +46,9 @@ create table if not exists grupos_proyectos (
   id_periodo int references periodos_academicos(id_periodo),
   id_tutor uuid references usuarios(id_usuario),
   id_coordinador uuid references usuarios(id_usuario),
+  comunidad_beneficiaria text,
+  tutor_comunitario_nombre text,
+  tutor_comunitario_contacto text,
   proyecto_escrito_url text,
   diapositivas_url text,
   estado text not null default 'en_curso'
@@ -79,6 +81,8 @@ create table if not exists bitacoras_comunitario (
   estado text not null default 'pendiente'
     check (estado in ('pendiente', 'aprobado', 'rechazado', 'corregir')),
   comentario_tutor text,
+  validado_por uuid references usuarios(id_usuario),
+  validado_en timestamptz,
   creado_en timestamptz not null default now()
 );
 
@@ -96,6 +100,8 @@ create table if not exists control_servicios_institucionales (
   estado text not null default 'pendiente'
     check (estado in ('pendiente', 'aprobado', 'rechazado', 'corregir')),
   comentario_tutor text,
+  validado_por uuid references usuarios(id_usuario),
+  validado_en timestamptz,
   creado_en timestamptz not null default now()
 );
 
@@ -166,3 +172,11 @@ create index if not exists idx_solicitudes_usuario on solicitudes_cambio(id_usua
 -- idempotente: se puede volver a ejecutar el esquema cuantas veces se quiera.
 alter table usuarios add column if not exists password_temporal boolean not null default false;
 alter table usuarios add column if not exists password_cambiado_en timestamptz;
+alter table usuarios add column if not exists carrera text;
+alter table grupos_proyectos add column if not exists comunidad_beneficiaria text;
+alter table grupos_proyectos add column if not exists tutor_comunitario_nombre text;
+alter table grupos_proyectos add column if not exists tutor_comunitario_contacto text;
+alter table bitacoras_comunitario add column if not exists validado_por uuid references usuarios(id_usuario);
+alter table bitacoras_comunitario add column if not exists validado_en timestamptz;
+alter table control_servicios_institucionales add column if not exists validado_por uuid references usuarios(id_usuario);
+alter table control_servicios_institucionales add column if not exists validado_en timestamptz;

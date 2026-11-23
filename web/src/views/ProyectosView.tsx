@@ -32,7 +32,7 @@ import { SubirDocumentosGrupo } from "@/components/SubirDocumentosGrupo";
 import { api } from "@/lib/api";
 import { useApiData } from "@/lib/useApiData";
 import { useAuthStore } from "@/stores/authStore";
-import { formatearHoras } from "@/lib/registro";
+import { estadoRegistro, formatearHoras, mostrarFecha } from "@/lib/registro";
 import {
   ESTADOS_FINAL,
   ESTADOS_GRUPO,
@@ -82,6 +82,9 @@ interface FormGrupo {
   periodoId: string;
   tutorId: string;
   coordinadorId: string;
+  comunidadBeneficiaria: string;
+  tutorComunitarioNombre: string;
+  tutorComunitarioContacto: string;
   estado: EstadoGrupo;
   integrantesIds: string[];
 }
@@ -91,6 +94,9 @@ const FORMULARIO_VACIO: FormGrupo = {
   periodoId: "",
   tutorId: "",
   coordinadorId: "",
+  comunidadBeneficiaria: "",
+  tutorComunitarioNombre: "",
+  tutorComunitarioContacto: "",
   estado: "en_curso",
   integrantesIds: [],
 };
@@ -291,6 +297,9 @@ export function ProyectosView() {
         periodoId: g.periodoId ? String(g.periodoId) : "",
         tutorId: g.tutorId ?? "",
         coordinadorId: g.coordinadorId ?? "",
+        comunidadBeneficiaria: g.comunidadBeneficiaria ?? "",
+        tutorComunitarioNombre: g.tutorComunitarioNombre ?? "",
+        tutorComunitarioContacto: g.tutorComunitarioContacto ?? "",
         estado: g.estado,
         integrantesIds: g.listaIntegrantes.map((i) => i.idUsuario),
       });
@@ -335,6 +344,9 @@ export function ProyectosView() {
         periodoId: form.periodoId ? Number(form.periodoId) : null,
         tutorId: form.tutorId || null,
         coordinadorId: form.coordinadorId || null,
+        comunidadBeneficiaria: form.comunidadBeneficiaria.trim() || null,
+        tutorComunitarioNombre: form.tutorComunitarioNombre.trim() || null,
+        tutorComunitarioContacto: form.tutorComunitarioContacto.trim() || null,
         estado: form.estado,
         integrantesIds: form.integrantesIds,
       };
@@ -580,12 +592,24 @@ export function ProyectosView() {
 
               <div className="grid sm:grid-cols-2 gap-3 text-sm">
                 <div className="rounded-lg border p-3">
-                  <p className="text-xs text-muted-foreground">Tutor</p>
+                  <p className="text-xs text-muted-foreground">Tutor Académico</p>
                   <p className="font-medium">{detalle.tutorNombre ?? "Sin tutor asignado"}</p>
                 </div>
                 <div className="rounded-lg border p-3">
                   <p className="text-xs text-muted-foreground">Coordinador</p>
                   <p className="font-medium">{detalle.coordinadorNombre ?? "Sin coordinador"}</p>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Comunidad / Institución beneficiaria</p>
+                  <p className="font-medium">{detalle.comunidadBeneficiaria ?? "No especificada"}</p>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Tutor Comunitario / Contacto</p>
+                  <p className="font-medium">
+                    {detalle.tutorComunitarioNombre
+                      ? `${detalle.tutorComunitarioNombre}${detalle.tutorComunitarioContacto ? ` · ${detalle.tutorComunitarioContacto}` : ""}`
+                      : "No especificado"}
+                  </p>
                 </div>
                 <div className="rounded-lg border p-3">
                   <p className="text-xs text-muted-foreground">Horas aprobadas</p>
@@ -800,6 +824,63 @@ export function ProyectosView() {
                   </Button>
                 </div>
               )}
+
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-foreground">
+                  Historial de bitácoras y evidencias ({(detalle.bitacoras ?? []).length})
+                </p>
+                {(detalle.bitacoras ?? []).length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Aún no hay bitácoras registradas por los integrantes de este proyecto.
+                  </p>
+                ) : (
+                  <div className="max-h-72 overflow-y-auto space-y-2 pr-1 scrollbar-thin">
+                    {(detalle.bitacoras ?? []).map((b) => (
+                      <div key={b.id} className="rounded-lg border p-3 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Badge variant={estadoRegistro[b.estado]?.variant ?? "info"}>
+                              {estadoRegistro[b.estado]?.label ?? b.estado}
+                            </Badge>
+                            <Badge variant="secondary">
+                              {b.tipo === "comunitario"
+                                ? "Comunitario"
+                                : b.tipo === "social"
+                                  ? "Social"
+                                  : "Ambiental"}
+                            </Badge>
+                            {b.semana && (
+                              <span className="text-xs text-muted-foreground">Semana {b.semana}</span>
+                            )}
+                            <span className="text-xs text-muted-foreground">
+                              {mostrarFecha(b.fecha)}
+                            </span>
+                            <span className="text-xs font-semibold text-iunav-blue">
+                              {formatearHoras(b.horas)}
+                            </span>
+                          </div>
+                          <span className="text-xs font-medium">{b.estudianteNombre}</span>
+                        </div>
+                        <p className="text-xs text-foreground mt-1.5">{b.descripcion}</p>
+                        {b.comentarioTutor && (
+                          <p className="text-xs text-sky-700 mt-1 italic">
+                            Observación del tutor: {b.comentarioTutor}
+                          </p>
+                        )}
+                        {b.validadoPorNombre && b.estado !== "pendiente" && (
+                          <p className="text-[11px] text-muted-foreground mt-0.5">
+                            Validado por {b.validadoPorNombre}
+                            {b.validadoEn
+                              ? ` (${new Date(b.validadoEn).toLocaleDateString("es-VE")})`
+                              : ""}
+                          </p>
+                        )}
+                        <Evidencia ruta={b.evidenciaUrl} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           ) : null}
 
@@ -909,6 +990,43 @@ export function ProyectosView() {
                     </option>
                   ))}
                 </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="comunidad-beneficiaria" className="text-sm font-medium text-foreground">
+                Comunidad / Institución beneficiaria (opcional)
+              </label>
+              <Input
+                id="comunidad-beneficiaria"
+                placeholder="Ej. Escuela Bolivariana La Esperanza / Consejo Comunal..."
+                value={form.comunidadBeneficiaria}
+                onChange={(e) => setForm({ ...form, comunidadBeneficiaria: e.target.value })}
+              />
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label htmlFor="tutor-comunitario" className="text-sm font-medium text-foreground">
+                  Tutor Comunitario / Vocero (opcional)
+                </label>
+                <Input
+                  id="tutor-comunitario"
+                  placeholder="Ej. Lic. Rosa Gómez"
+                  value={form.tutorComunitarioNombre}
+                  onChange={(e) => setForm({ ...form, tutorComunitarioNombre: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="tutor-comunitario-contacto" className="text-sm font-medium text-foreground">
+                  Teléfono / Contacto comunitario (opcional)
+                </label>
+                <Input
+                  id="tutor-comunitario-contacto"
+                  placeholder="Ej. 0414-0000000 / correo"
+                  value={form.tutorComunitarioContacto}
+                  onChange={(e) => setForm({ ...form, tutorComunitarioContacto: e.target.value })}
+                />
               </div>
             </div>
 

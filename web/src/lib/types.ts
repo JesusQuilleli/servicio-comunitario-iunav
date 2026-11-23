@@ -6,11 +6,11 @@ export interface Usuario {
   cedula: string;
   email: string;
   rol: UserRole;
+  carrera?: string | null;
   firmaUrl: string | null;
   selloUrl: string | null;
   activo: boolean;
   creadoEn: string;
-  /** La clave es una temporal entregada por el admin: hay que cambiarla. */
   passwordTemporal: boolean;
 }
 
@@ -138,10 +138,11 @@ export interface RegistroHoras {
   fecha: string;
   descripcion: string;
   horas: number;
-  /** Ruta del archivo en el servidor, o `null` si el registro no lleva evidencia. */
   evidenciaUrl: string | null;
   estado: "pendiente" | "aprobado" | "rechazado" | "corregir";
   comentarioTutor: string | null;
+  validadoPorNombre?: string | null;
+  validadoEn?: string | null;
   proyecto: string | null;
   creadoEn: string;
 }
@@ -198,6 +199,7 @@ export interface Integrante {
   nombreCompleto: string;
   cedula: string;
   email: string;
+  carrera?: string | null;
   activo: boolean;
   estadoFinal: EstadoFinal | null;
   horasAprobadas: number;
@@ -214,6 +216,9 @@ export interface Grupo {
   tutorNombre: string | null;
   coordinadorId: string | null;
   coordinadorNombre: string | null;
+  comunidadBeneficiaria?: string | null;
+  tutorComunitarioNombre?: string | null;
+  tutorComunitarioContacto?: string | null;
   proyectoEscritoUrl: string | null;
   diapositivasUrl: string | null;
   integrantes: number;
@@ -222,7 +227,26 @@ export interface Grupo {
   creadoEn: string;
 }
 
-export type DetalleGrupo = Grupo & { listaIntegrantes: Integrante[] };
+export interface BitacoraGrupo {
+  id: string;
+  idEstudiante: string;
+  estudianteNombre: string;
+  tipo: TipoRegistro;
+  semana: number | null;
+  fecha: string;
+  descripcion: string;
+  horas: number;
+  evidenciaUrl: string | null;
+  estado: "pendiente" | "aprobado" | "rechazado" | "corregir";
+  comentarioTutor: string | null;
+  validadoPorNombre: string | null;
+  validadoEn: string | null;
+}
+
+export type DetalleGrupo = Grupo & {
+  listaIntegrantes: Integrante[];
+  bitacoras?: BitacoraGrupo[];
+};
 
 export interface PeriodoAcademico {
   idPeriodo: number;

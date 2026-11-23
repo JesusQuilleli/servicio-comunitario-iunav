@@ -1,29 +1,39 @@
+import fs from 'node:fs/promises';
 import type { DatosCertificado } from '../../models/reporte.model.js';
 import { DocumentoPdf, NOMBRE_INSTITUCION, horas, pdfSeguro } from './pdf.js';
+import { absolutaDe, esRutaInterna } from '../archivos.js';
 
-/**
- * Certificado de culminacion del servicio comunitario.
- *
- * A diferencia del consolidado y el acta, este documento afirma que el
- * estudiante cumplio el programa. Si las horas no alcanzan las metas se emite
- * igual, pero marcados como "no acreeditado": el documento no inventa un
- * cumplimiento que el sistema todavia no registra.
- */
+async function cargarImagenSegura(ruta: string | null): Promise<Buffer | null> {
+  if (!esRutaInterna(ruta)) return null;
+  if (!ruta.endsWith('.png') && !ruta.endsWith('.jpg') && !ruta.endsWith('.jpeg')) return null;
+  try {
+    return await fs.readFile(absolutaDe(ruta));
+  } catch {
+    return null;
+  }
+}
+
 export async function generarCertificadoPdf(
   d: DatosCertificado,
   generadoPor: string
 ): Promise<Buffer> {
   const periodo = d.periodo?.nombre ?? 'todos los periodos';
+  const datosMembrete = [
+    { etiqueta: 'Estudiante', valor: d.nombreCompleto },
+    { etiqueta: 'Cédula', valor: d.cedula },
+  ];
+  if (d.carrera) {
+    datosMembrete.push({ etiqueta: 'Carrera', valor: d.carrera });
+  }
+  datosMembrete.push(
+    { etiqueta: 'Periodo', valor: periodo },
+    { etiqueta: 'Emitido', valor: new Date().toLocaleDateString('es-VE') }
+  );
 
   const pdf = new DocumentoPdf({
     titulo: 'Certificado de culminación',
     subtitulo: 'Servicio comunitario',
-    datos: [
-      { etiqueta: 'Estudiante', valor: d.nombreCompleto },
-      { etiqueta: 'Cédula', valor: d.cedula },
-      { etiqueta: 'Periodo', valor: periodo },
-      { etiqueta: 'Emitido', valor: new Date().toLocaleDateString('es-VE') },
-    ],
+    datos: datosMembrete,
     generadoPor,
   });
 
@@ -91,7 +101,25 @@ export async function generarCertificadoPdf(
   }
 
   pdf.doc.moveDown(3);
+  const [imgCoord, imgSello] = await Promise.all([
+    cargarImagenSegura(d.coordinadorFirmaUrl),
+    cargarImagenSegura(d.selloUrl),
+  ]);
   const yFirma = pdf.doc.y;
+  if (imgCoord) {
+    try {
+      pdf.doc.image(imgCoord, 240, yFirma - 38, { fit: [115, 36] });
+    } catch {
+      // ignora imagen corrupta
+    }
+  }
+  if (imgSello) {
+    try {
+      pdf.doc.image(imgSello, 380, yFirma - 42, { fit: [55, 55] });
+    } catch {
+      // ignora imagen corrupta
+    }
+  }
   pdf.doc.font('Helvetica').fontSize(8.5).fillColor('#6b7280');
   pdf.doc.text('_______________________________', 200, yFirma, { width: 195, align: 'center' });
   pdf.doc.text('Coordinación del Servicio Comunitario', 200, yFirma + 14, {

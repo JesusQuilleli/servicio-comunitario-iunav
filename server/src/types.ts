@@ -6,11 +6,11 @@ export interface UsuarioPublico {
   cedula: string;
   email: string;
   rol: UserRole;
+  carrera: string | null;
   firmaUrl: string | null;
   selloUrl: string | null;
   activo: boolean;
   creadoEn: Date;
-  /** La clave es una temporal entregada por el admin: hay que cambiarla. */
   passwordTemporal: boolean;
 }
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell } from "lucide-react";
+import { Menu } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { BuscadorGlobal } from "@/components/BuscadorGlobal";
 import { CambiarPassword } from "@/components/CambiarPassword";
@@ -22,6 +22,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { usuario, logout } = useAuthStore();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     if (!usuario) {
@@ -68,23 +69,30 @@ export function Shell({ children }: { children: React.ReactNode }) {
         userRole={usuario.rol}
         userName={usuario.nombreCompleto}
         onLogout={handleLogout}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="h-14 border-b bg-white flex items-center justify-between px-6 shrink-0">
-          <h2 className="text-sm font-semibold text-foreground">{titulo}</h2>
+      <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+        <header className="h-14 border-b bg-white flex items-center justify-between px-4 sm:px-6 shrink-0 gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="md:hidden h-8 w-8 shrink-0"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menú"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+            <h2 className="text-sm font-semibold text-foreground truncate">{titulo}</h2>
+          </div>
           <div className="flex items-center gap-3">
             <BuscadorGlobal />
-            <Button variant="ghost" size="icon" className="relative h-8 w-8">
-              <Bell className="h-4 w-4" />
-              <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-iunav-red text-[10px] font-bold text-white">
-                3
-              </span>
-            </Button>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6 scrollbar-thin">{children}</main>
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 scrollbar-thin">{children}</main>
       </div>
     </div>
   );

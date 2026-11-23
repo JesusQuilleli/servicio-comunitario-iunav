@@ -25,6 +25,12 @@ const numeroOpcional = z
   .transform((v) => (v == null || v === '' ? null : v))
   .refine((v) => v === null || (Number.isInteger(v) && v > 0), 'Debe ser un número entero positivo');
 
+const textoOpcional = (max: number) =>
+  z
+    .union([z.string().trim().max(max), z.null()])
+    .optional()
+    .transform((v) => (v == null || v === '' ? null : v));
+
 const grupoSchema = z.object({
   nombreProyecto: z
     .string()
@@ -34,7 +40,9 @@ const grupoSchema = z.object({
   periodoId: numeroOpcional,
   tutorId: idOpcional,
   coordinadorId: idOpcional,
-  // Sin campos de URL: los documentos entran por `POST /:id/documentos`.
+  comunidadBeneficiaria: textoOpcional(180),
+  tutorComunitarioNombre: textoOpcional(120),
+  tutorComunitarioContacto: textoOpcional(120),
   estado: z.enum(estadosGrupo),
   integrantesIds: z.array(z.string().uuid('Estudiante inválido')).max(80).default([]),
 });

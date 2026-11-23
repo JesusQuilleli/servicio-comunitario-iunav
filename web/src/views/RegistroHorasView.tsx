@@ -644,6 +644,13 @@ export function RegistroHorasView({ tipo }: { tipo: "comunitario" | "servicio" }
                       </p>
                     )}
 
+                    {r.validadoPorNombre && r.estado !== "pendiente" && (
+                      <p className="text-[11px] text-muted-foreground mt-1">
+                        Revisado por {r.validadoPorNombre}
+                        {r.validadoEn ? ` el ${new Date(r.validadoEn).toLocaleDateString("es-VE")}` : ""}
+                      </p>
+                    )}
+
                     <Evidencia ruta={r.evidenciaUrl} />
 
                     {editable && (

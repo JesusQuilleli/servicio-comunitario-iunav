@@ -1,12 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt, { type JwtPayload } from 'jsonwebtoken';
 import { env } from '../config/env.js';
+import { pool } from '../db/pool.js';
 import type { UserRole } from '../types.js';
 
 export interface TokenPayload extends JwtPayload {
   sub: string;
   rol: UserRole;
-  /** El token se firmo con una clave temporal: solo vale para cambiarla. */
   tmp?: boolean;
 }
 
@@ -22,17 +22,29 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
   }
 
   const token = header.slice('Bearer '.length);
+  let payload: TokenPayload;
   try {
-    const payload = jwt.verify(token, env.jwtSecret) as TokenPayload;
-    req.usuario = {
-      idUsuario: payload.sub,
-      rol: payload.rol,
-      passwordTemporal: payload.tmp === true,
-    };
-    next();
+    payload = jwt.verify(token, env.jwtSecret) as TokenPayload;
   } catch {
     res.status(401).json({ message: 'Token inválido o expirado' });
+    return;
   }
+
+  pool
+    .query<{ activo: boolean }>('select activo from usuarios where id_usuario = $1', [payload.sub])
+    .then(({ rows }) => {
+      if (!rows[0] || !rows[0].activo) {
+        res.status(401).json({ message: 'Usuario no encontrado o inactivo' });
+        return;
+      }
+      req.usuario = {
+        idUsuario: payload.sub,
+        rol: payload.rol,
+        passwordTemporal: payload.tmp === true,
+      };
+      next();
+    })
+    .catch((err) => next(err));
 }
 
 /**

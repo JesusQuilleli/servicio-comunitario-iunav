@@ -55,9 +55,17 @@ interface SidebarProps {
   userRole: UserRole;
   userName: string;
   onLogout: () => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
-export function Sidebar({ userRole, userName, onLogout }: SidebarProps) {
+export function Sidebar({
+  userRole,
+  userName,
+  onLogout,
+  mobileOpen = false,
+  onCloseMobile,
+}: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const pathname = usePathname();
   const vistaActual = viewDeRuta(pathname);
@@ -66,12 +74,22 @@ export function Sidebar({ userRole, userName, onLogout }: SidebarProps) {
   const initials = userName.split(" ").map((n) => n[0]).slice(0, 2).join("");
 
   return (
-    <aside
-      className={cn(
-        "flex flex-col bg-iunav-blue text-white transition-all duration-300 ease-in-out h-screen sticky top-0",
-        collapsed ? "w-[68px]" : "w-[260px]"
+    <>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 md:hidden"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
       )}
-    >
+      <aside
+        className={cn(
+          "flex flex-col bg-iunav-blue text-white transition-all duration-300 ease-in-out h-screen z-50",
+          "fixed inset-y-0 left-0 md:sticky md:top-0",
+          mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
+          collapsed ? "md:w-[68px] w-[260px]" : "w-[260px]"
+        )}
+      >
       <div className="flex items-center gap-3 px-4 py-5 border-b border-white/10">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-iunav-red">
           <GraduationCap className="h-5 w-5 text-white" />
@@ -93,6 +111,7 @@ export function Sidebar({ userRole, userName, onLogout }: SidebarProps) {
               <li key={item.key}>
                 <Link
                   href={RUTAS[item.key]}
+                  onClick={onCloseMobile}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150",
@@ -115,6 +134,7 @@ export function Sidebar({ userRole, userName, onLogout }: SidebarProps) {
         <div className="flex items-center gap-3">
           <Link
             href={RUTAS.perfil}
+            onClick={onCloseMobile}
             aria-label="Mi perfil"
             title="Mi perfil"
             className="flex items-center gap-3 flex-1 min-w-0 rounded-md py-1 pr-1 transition-colors hover:bg-white/5"
@@ -147,10 +167,11 @@ export function Sidebar({ userRole, userName, onLogout }: SidebarProps) {
 
       <button
         onClick={() => setCollapsed(!collapsed)}
-        className="flex items-center justify-center py-2 border-t border-white/10 text-white/50 hover:text-white hover:bg-white/5 transition-colors"
+        className="hidden md:flex items-center justify-center py-2 border-t border-white/10 text-white/50 hover:text-white hover:bg-white/5 transition-colors"
       >
         {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
       </button>
     </aside>
+    </>
   );
 }

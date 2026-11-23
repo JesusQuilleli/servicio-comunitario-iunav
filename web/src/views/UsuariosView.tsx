@@ -14,6 +14,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { FirmaSello } from "@/components/FirmaSello";
 import { RestablecerPassword } from "@/components/RestablecerPassword";
 import { CargaMasivaEstudiantes } from "@/components/CargaMasivaEstudiantes";
@@ -59,6 +67,11 @@ export function UsuariosView() {
   const [errorToggle, setErrorToggle] = useState<string | null>(null);
   const [resolviendo, setResolviendo] = useState<string | null>(null);
   const [errorSolicitud, setErrorSolicitud] = useState<string | null>(null);
+  const [modalSolicitud, setModalSolicitud] = useState<{
+    solicitud: SolicitudCambio;
+    accion: "aprobar" | "rechazar";
+  } | null>(null);
+  const [comentarioRechazo, setComentarioRechazo] = useState("");
 
   const solicitudes = datosSolicitudes?.solicitudes ?? [];
   const pendientes = solicitudes.filter((s) => s.estado === "pendiente");
@@ -109,23 +122,18 @@ export function UsuariosView() {
     }
   };
 
-  const resolverSolicitud = async (
+  const resolverSolicitud = (
     solicitud: SolicitudCambio,
     accion: "aprobar" | "rechazar"
   ) => {
-    let comentario: string | undefined;
-    if (accion === "aprobar") {
-      const ok = window.confirm(
-        `¿Aplicar el cambio de ${
-          solicitud.campo === "email" ? "correo" : "nombre"
-        } a la cuenta de ${solicitud.estudianteNombre ?? "estudiante"}?`
-      );
-      if (!ok) return;
-    } else {
-      const texto = window.prompt("Comentario para el estudiante (opcional):");
-      if (texto === null) return;
-      comentario = texto.trim() || undefined;
-    }
+    setComentarioRechazo("");
+    setModalSolicitud({ solicitud, accion });
+  };
+
+  const confirmarResolucionSolicitud = async () => {
+    if (!modalSolicitud) return;
+    const { solicitud, accion } = modalSolicitud;
+    const comentario = accion === "rechazar" ? comentarioRechazo.trim() || undefined : undefined;
 
     setResolviendo(solicitud.idSolicitud);
     setErrorSolicitud(null);
@@ -134,11 +142,13 @@ export function UsuariosView() {
         accion,
         comentario,
       });
+      setModalSolicitud(null);
       recargarSolicitudes();
       reload();
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setErrorSolicitud(msg ?? "No se pudo resolver la solicitud.");
+      setModalSolicitud(null);
     } finally {
       setResolviendo(null);
     }
@@ -341,6 +351,9 @@ export function UsuariosView() {
                               .toUpperCase()}
                           </div>
                           <span className="font-medium">{u.nombreCompleto}</span>
+                          {u.carrera && (
+                            <span className="text-xs text-muted-foreground block">{u.carrera}</span>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-3">{u.cedula}</td>
@@ -420,6 +433,61 @@ export function UsuariosView() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={modalSolicitud !== null} onOpenChange={(o) => !o && setModalSolicitud(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {modalSolicitud?.accion === "aprobar"
+                ? "Aprobar solicitud de cambio"
+                : "Rechazar solicitud de cambio"}
+            </DialogTitle>
+            <DialogDescription>
+              {modalSolicitud?.accion === "aprobar"
+                ? `¿Aplicar el cambio de ${
+                    modalSolicitud.solicitud.campo === "email" ? "correo electrónico" : "nombre completo"
+                  } a "${modalSolicitud.solicitud.valorNuevo}" para ${
+                    modalSolicitud.solicitud.estudianteNombre ?? "el estudiante"
+                  }?`
+                : `Indica opcionalmente el motivo del rechazo para ${
+                    modalSolicitud?.solicitud.estudianteNombre ?? "el estudiante"
+                  }.`}
+            </DialogDescription>
+          </DialogHeader>
+
+          {modalSolicitud?.accion === "rechazar" && (
+            <div className="space-y-1.5">
+              <label htmlFor="motivo-rechazo" className="text-sm font-medium text-foreground">
+                Comentario (opcional)
+              </label>
+              <Input
+                id="motivo-rechazo"
+                placeholder="Ej. El nombre debe coincidir con tu cédula de identidad"
+                value={comentarioRechazo}
+                onChange={(e) => setComentarioRechazo(e.target.value)}
+              />
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setModalSolicitud(null)}
+              disabled={resolviendo !== null}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant={modalSolicitud?.accion === "rechazar" ? "destructive" : "default"}
+              onClick={() => void confirmarResolucionSolicitud()}
+              disabled={resolviendo !== null}
+            >
+              {resolviendo !== null && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
+              {modalSolicitud?.accion === "aprobar" ? "Confirmar aprobación" : "Confirmar rechazo"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

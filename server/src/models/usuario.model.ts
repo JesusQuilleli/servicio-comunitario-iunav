@@ -15,6 +15,7 @@ export interface UsuarioRow {
   password_temporal: boolean;
   password_cambiado_en: Date | null;
   rol: UserRole;
+  carrera: string | null;
   firma_url: string | null;
   sello_url: string | null;
   activo: boolean;
@@ -28,6 +29,7 @@ export function mapUsuarioPublico(row: UsuarioRow): UsuarioPublico {
     cedula: row.cedula,
     email: row.email,
     rol: row.rol,
+    carrera: row.carrera ?? null,
     firmaUrl: row.firma_url,
     selloUrl: row.sello_url,
     activo: row.activo,
@@ -86,14 +88,15 @@ export interface CrearUsuarioData {
   email: string;
   passwordHash: string;
   rol: UserRole;
+  carrera?: string | null;
 }
 
 export async function crearUsuario(data: CrearUsuarioData): Promise<UsuarioRow> {
   const { rows } = await pool.query<UsuarioRow>(
-    `insert into usuarios (nombre_completo, cedula, email, password_hash, rol)
-     values ($1, $2, $3, $4, $5)
+    `insert into usuarios (nombre_completo, cedula, email, password_hash, rol, carrera)
+     values ($1, $2, $3, $4, $5, $6)
      returning *`,
-    [data.nombreCompleto, data.cedula, data.email, data.passwordHash, data.rol]
+    [data.nombreCompleto, data.cedula, data.email, data.passwordHash, data.rol, data.carrera ?? null]
   );
   return rows[0];
 }
@@ -265,10 +268,10 @@ export async function importarEstudiantesEnLote(
     for (let i = 0; i < validas.length; i++) {
       const f = validas[i];
       const { rows } = await client.query<{ id_usuario: string }>(
-        `insert into usuarios (nombre_completo, cedula, email, password_hash, rol, password_temporal)
-         values ($1, $2, $3, $4, 'estudiante', true)
+        `insert into usuarios (nombre_completo, cedula, email, password_hash, rol, carrera, password_temporal)
+         values ($1, $2, $3, $4, 'estudiante', $5, true)
          returning id_usuario`,
-        [f.nombreCompleto, f.cedula, f.email, hashes[i]]
+        [f.nombreCompleto, f.cedula, f.email, hashes[i], f.carrera ?? null]
       );
       ids.push(rows[0].id_usuario);
     }

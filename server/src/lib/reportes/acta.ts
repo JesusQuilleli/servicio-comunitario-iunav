@@ -1,30 +1,49 @@
+import fs from 'node:fs/promises';
 import type { DatosActa } from '../../models/reporte.model.js';
 import { DocumentoPdf, horas, pdfSeguro, porcentaje } from './pdf.js';
 import { obtenerConfiguracion } from '../../models/configuracion.model.js';
+import { absolutaDe, esRutaInterna } from '../archivos.js';
 
-/**
- * Acta de culminación del grupo.
- *
- * Es el documento que se firma al cierre del periodo, asi que deja huecos de
- * firma para el tutor, el coordinador y cada integrante.
- */
+async function cargarImagenSegura(ruta: string | null): Promise<Buffer | null> {
+  if (!esRutaInterna(ruta)) return null;
+  if (!ruta.endsWith('.png') && !ruta.endsWith('.jpg') && !ruta.endsWith('.jpeg')) return null;
+  try {
+    return await fs.readFile(absolutaDe(ruta));
+  } catch {
+    return null;
+  }
+}
+
 export async function generarActaPdf(d: DatosActa, generadoPor: string): Promise<Buffer> {
   const metas = await obtenerConfiguracion();
   const { grupo, periodo } = d;
 
+  const datosMembrete = [
+    { etiqueta: 'Periodo', valor: periodo?.nombre ?? 'No asignado' },
+    { etiqueta: 'Tutor Académico', valor: grupo.tutorNombre ?? 'No asignado' },
+    { etiqueta: 'Coordinador', valor: grupo.coordinadorNombre ?? 'No asignado' },
+  ];
+  if (grupo.comunidadBeneficiaria) {
+    datosMembrete.push({ etiqueta: 'Comunidad Beneficiaria', valor: grupo.comunidadBeneficiaria });
+  }
+  if (grupo.tutorComunitarioNombre) {
+    const tc = grupo.tutorComunitarioContacto
+      ? `${grupo.tutorComunitarioNombre} (${grupo.tutorComunitarioContacto})`
+      : grupo.tutorComunitarioNombre;
+    datosMembrete.push({ etiqueta: 'Tutor Comunitario', valor: tc });
+  }
+  datosMembrete.push(
+    {
+      etiqueta: 'Fechas',
+      valor: periodo ? `${periodo.fechaInicio} al ${periodo.fechaFin}` : 'Sin definir',
+    },
+    { etiqueta: 'Emitido', valor: new Date().toLocaleDateString('es-VE') }
+  );
+
   const pdf = new DocumentoPdf({
     titulo: 'Acta de culminación',
     subtitulo: pdfSeguro(grupo.nombreProyecto),
-    datos: [
-      { etiqueta: 'Periodo', valor: periodo?.nombre ?? 'No asignado' },
-      { etiqueta: 'Tutor', valor: grupo.tutorNombre ?? 'No asignado' },
-      { etiqueta: 'Coordinador', valor: grupo.coordinadorNombre ?? 'No asignado' },
-      {
-        etiqueta: 'Fechas',
-        valor: periodo ? `${periodo.fechaInicio} al ${periodo.fechaFin}` : 'Sin definir',
-      },
-      { etiqueta: 'Emitido', valor: new Date().toLocaleDateString('es-VE') },
-    ],
+    datos: datosMembrete,
     generadoPor,
   });
 
@@ -82,14 +101,47 @@ export async function generarActaPdf(d: DatosActa, generadoPor: string): Promise
     'En unión, a los ____ días del mes de ______________ de ______, firman los RESPONSABLES.',
     { size: 9.5 }
   );
-  pdf.nuevaPagina();
+  if (pdf.doc.y > pdf.doc.page.height - 170) {
+    pdf.nuevaPagina();
+  }
   pdf.parrafo(
     'Los firmantes manifiestan conformidad con el detalle expuesto, declarando que las horas ' +
       'registradas corresponden al trabajo realmente realizado por los integrantes.',
     { size: 9.5 }
   );
 
+  const [imgTutor, imgCoord, imgSello] = await Promise.all([
+    cargarImagenSegura(d.tutorFirmaUrl),
+    cargarImagenSegura(d.coordinadorFirmaUrl),
+    cargarImagenSegura(d.selloUrl),
+  ]);
+
+  if (imgTutor || imgCoord || imgSello) {
+    pdf.doc.moveDown(3);
+  }
   const yFirmas = pdf.doc.y + 10;
+  if (imgTutor) {
+    try {
+      pdf.doc.image(imgTutor, 65, yFirmas - 38, { fit: [110, 36] });
+    } catch {
+      // ignora imagen corrupta
+    }
+  }
+  if (imgCoord) {
+    try {
+      pdf.doc.image(imgCoord, 325, yFirmas - 38, { fit: [110, 36] });
+    } catch {
+      // ignora imagen corrupta
+    }
+  }
+  if (imgSello) {
+    try {
+      pdf.doc.image(imgSello, 225, yFirmas - 44, { fit: [55, 55] });
+    } catch {
+      // ignora imagen corrupta
+    }
+  }
+
   pdf.doc.font('Helvetica').fontSize(8).fillColor('#6b7280');
   const pares: [string, string][] = [
     ['Tutor', grupo.tutorNombre ?? ''],

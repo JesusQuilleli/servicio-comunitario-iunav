@@ -54,7 +54,7 @@ export async function generarConsolidadoPdf(d: DatosConsolidado): Promise<Buffer
     const t = totales(d.filas);
     pdf.parrafo(
       `Total del grupo: ${horas(t.directas)} h directas, ${horas(t.impacto)} h de impacto, ` +
-        `${horas(t.total)} h aprobadas. ${cumple(d.filas, metas.horasDirectas)} de ` +
+        `${horas(t.total)} h aprobadas. ${cumple(d.filas, metas.horasDirectas, metas.horasImpacto)} de ` +
         `${d.filas.length} estudiantes cumplen las metas.`,
       { negrita: true, size: 9 }
     );
@@ -82,8 +82,8 @@ function totales(filas: FilaConsolidado[]): {
   );
 }
 
-function cumple(filas: FilaConsolidado[], metaDirectas: number): number {
-  return filas.filter((f) => f.horasDirectas >= metaDirectas).length;
+function cumple(filas: FilaConsolidado[], metaDirectas: number, metaImpacto: number): number {
+  return filas.filter((f) => f.horasDirectas >= metaDirectas && f.horasImpacto >= metaImpacto).length;
 }
 
 export async function generarConsolidadoExcel(d: DatosConsolidado): Promise<Buffer> {

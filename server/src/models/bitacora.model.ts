@@ -12,10 +12,11 @@ export interface FilaMisRegistro {
   fecha: string;
   descripcion: string;
   horas: number;
-  /** Ruta relativa del archivo, o `null`. El alcance decide si se puede abrir. */
   evidenciaUrl: string | null;
   estado: string;
   comentarioTutor: string | null;
+  validadoPorNombre: string | null;
+  validadoEn: string | null;
   proyecto: string | null;
   creadoEn: string;
 }
@@ -30,25 +31,24 @@ export interface Metas {
 /** Estados en los que el estudiante todavia puede tocar su propio registro. */
 export const ESTADOS_EDITABLES = ['pendiente', 'corregir'] as const;
 
-/**
- * Los registros propios salen de dos tablas (comunitaria y servicios). El
- * `union all` se encapsula para poder paginarlo y contarlo con el mismo SQL:
- * el `order by` tiene que ir fuera, o PostgreSQL lo aplicaria a cada mitad.
- */
 const SELECT_MIS_REGISTROS = `
      select b.id_bitacora as id, 'comunitario' as tipo, b.numero_semana as semana,
             b.fecha_actividad::text as fecha, b.descripcion, b.horas_invertidas::text as horas,
             b.evidencia_foto_url as evidencia_url, b.estado,
-            b.comentario_tutor, g.nombre_proyecto as proyecto, b.creado_en::text as creado_en
+            b.comentario_tutor, v.nombre_completo as validado_por_nombre,
+            b.validado_en::text as validado_en, g.nombre_proyecto as proyecto, b.creado_en::text as creado_en
      from bitacoras_comunitario b
      left join grupos_proyectos g on g.id_grupo = b.id_grupo
+     left join usuarios v on v.id_usuario = b.validado_por
      where b.id_estudiante = $1
      union all
      select c.id_registro as id, c.tipo, null as semana, c.fecha_actividad::text as fecha,
             c.descripcion, c.horas_invertidas::text as horas,
             c.evidencia_foto_url as evidencia_url, c.estado,
-            c.comentario_tutor, null as proyecto, c.creado_en::text as creado_en
+            c.comentario_tutor, v2.nombre_completo as validado_por_nombre,
+            c.validado_en::text as validado_en, null as proyecto, c.creado_en::text as creado_en
      from control_servicios_institucionales c
+     left join usuarios v2 on v2.id_usuario = c.validado_por
      where c.id_estudiante = $1`;
 
 interface MisRegistroRow {
@@ -61,6 +61,8 @@ interface MisRegistroRow {
   evidencia_url: string | null;
   estado: string;
   comentario_tutor: string | null;
+  validado_por_nombre: string | null;
+  validado_en: string | null;
   proyecto: string | null;
   creado_en: string;
 }
@@ -76,6 +78,8 @@ function mapMisRegistro(r: MisRegistroRow): FilaMisRegistro {
     evidenciaUrl: r.evidencia_url,
     estado: r.estado,
     comentarioTutor: r.comentario_tutor,
+    validadoPorNombre: r.validado_por_nombre,
+    validadoEn: r.validado_en,
     proyecto: r.proyecto,
     creadoEn: r.creado_en,
   };
@@ -239,12 +243,21 @@ async function exigirMembresia(
   idGrupo: string,
   idEstudiante: string
 ): Promise<void> {
-  const { rows } = await client.query<{ cuenta: string }>(
-    'select count(*)::text as cuenta from integrantes_grupo where id_grupo = $1 and id_estudiante = $2',
+  const { rows } = await client.query<{ estado_grupo: string; estado_final: string | null }>(
+    `select g.estado as estado_grupo, ig.estado_final
+       from integrantes_grupo ig
+       join grupos_proyectos g on g.id_grupo = ig.id_grupo
+      where ig.id_grupo = $1 and ig.id_estudiante = $2`,
     [idGrupo, idEstudiante]
   );
-  if (Number(rows[0]?.cuenta ?? 0) === 0) {
+  if (!rows[0]) {
     throw new ApiError(403, 'No perteneces a ese grupo/proyecto');
+  }
+  if (rows[0].estado_grupo === 'finalizado' || rows[0].estado_grupo === 'suspendido') {
+    throw new ApiError(409, `El proyecto está ${rows[0].estado_grupo} y no admite nuevos registros de horas`);
+  }
+  if (rows[0].estado_final === 'aprobado' || rows[0].estado_final === 'reprobado') {
+    throw new ApiError(409, `Tu participación en este proyecto ya fue cerrada (${rows[0].estado_final})`);
   }
 }
 
@@ -400,6 +413,7 @@ export async function actualizarRegistroEstudiante(
     // excluyendo este mismo registro, que antes contaba con otras horas.
     const yaRegistradas = await horasDelDia(client, datos.idEstudiante, datos.fecha, datos.idRegistro);
     comprobarLimiteDiario(yaRegistradas, datos.horas, metas.limiteDiario);
+    await comprobarMeta(client, datos.idEstudiante, actual.tipo, datos.horas, metas);
 
     // `undefined` conserva la evidencia actual; `null` la quita; un string la reemplaza.
     const quitarEvidencia = datos.evidenciaUrl === null;
@@ -416,7 +430,9 @@ export async function actualizarRegistroEstudiante(
                 horas_invertidas = $4,
                 evidencia_foto_url = case when $5 then null else coalesce($6, evidencia_foto_url) end,
                 estado = 'pendiente',
-                comentario_tutor = null
+                comentario_tutor = null,
+                validado_por = null,
+                validado_en = null
           where id_registro = $1`,
         [datos.idRegistro, datos.fecha, datos.descripcion, datos.horas, quitarEvidencia, nuevaEvidencia]
       );
@@ -437,7 +453,9 @@ export async function actualizarRegistroEstudiante(
                 horas_invertidas = $6,
                 evidencia_foto_url = case when $7 then null else coalesce($8, evidencia_foto_url) end,
                 estado = 'pendiente',
-                comentario_tutor = null
+                comentario_tutor = null,
+                validado_por = null,
+                validado_en = null
           where id_bitacora = $1`,
         [
           datos.idRegistro,
@@ -537,10 +555,16 @@ const SELECT_PENDIENTES_TUTOR = `
             null as semana, c.fecha_actividad::text as fecha, c.descripcion,
             c.horas_invertidas::text as horas, c.evidencia_foto_url as evidencia_url, c.estado
      from control_servicios_institucionales c
-     join integrantes_grupo ig on ig.id_estudiante = c.id_estudiante
-     join grupos_proyectos g on g.id_grupo = ig.id_grupo
      join usuarios u on u.id_usuario = c.id_estudiante
-     where g.id_tutor = $1 and c.estado in ('pendiente', 'corregir')`;
+     where c.estado in ('pendiente', 'corregir')
+       and exists (
+         select 1
+         from integrantes_grupo ig
+         join grupos_proyectos g on g.id_grupo = ig.id_grupo
+         where ig.id_estudiante = c.id_estudiante
+           and g.id_tutor = $1
+           and g.estado not in ('finalizado', 'suspendido')
+       )`;
 
 interface PendienteTutorRow {
   id: string;
@@ -603,37 +627,88 @@ export async function cambiarEstadoRegistro(
   }
 ): Promise<{ estado: string }> {
   const { id, tipo, idTutor, estado, comentario } = datos;
+  const metas = await obtenerMetas();
+  const client = await pool.connect();
 
-  let filas: number;
-  if (tipo === 'comunitario') {
-    const { rows } = await pool.query<{ id_bitacora: string }>(
-      `update bitacoras_comunitario b
-       set estado = $2, comentario_tutor = $3
-       where b.id_bitacora = $1
-         and exists (select 1 from grupos_proyectos g
-                     where g.id_grupo = b.id_grupo and g.id_tutor = $4)
-       returning id_bitacora`,
-      [id, estado, comentario, idTutor]
-    );
-    filas = rows.length;
-  } else {
-    const { rows } = await pool.query<{ id_registro: string }>(
-      `update control_servicios_institucionales c
-       set estado = $2, comentario_tutor = $3
-       where c.id_registro = $1
-         and exists (select 1
-                     from integrantes_grupo ig
-                     join grupos_proyectos g on g.id_grupo = ig.id_grupo
-                     where ig.id_estudiante = c.id_estudiante and g.id_tutor = $4)
-       returning id_registro`,
-      [id, estado, comentario, idTutor]
-    );
-    filas = rows.length;
+  try {
+    await client.query('begin');
+
+    if (tipo === 'comunitario') {
+      const { rows: actual } = await client.query<{
+        id_estudiante: string;
+        horas_invertidas: string;
+        estado_actual: string;
+      }>(
+        `select b.id_estudiante, b.horas_invertidas::text, b.estado as estado_actual
+           from bitacoras_comunitario b
+          where b.id_bitacora = $1
+            and exists (select 1 from grupos_proyectos g
+                        where g.id_grupo = b.id_grupo and g.id_tutor = $2)
+          for update`,
+        [id, idTutor]
+      );
+      if (!actual[0]) {
+        throw new ApiError(404, 'Registro no encontrado o sin autorización para validarlo');
+      }
+      if (estado === 'aprobado' && actual[0].estado_actual !== 'aprobado') {
+        await comprobarMeta(
+          client,
+          actual[0].id_estudiante,
+          'comunitario',
+          Number(actual[0].horas_invertidas),
+          metas
+        );
+      }
+      await client.query(
+        `update bitacoras_comunitario
+            set estado = $2, comentario_tutor = $3, validado_por = $4, validado_en = now()
+          where id_bitacora = $1`,
+        [id, estado, comentario, idTutor]
+      );
+    } else {
+      const { rows: actual } = await client.query<{
+        id_estudiante: string;
+        horas_invertidas: string;
+        estado_actual: string;
+      }>(
+        `select c.id_estudiante, c.horas_invertidas::text, c.estado as estado_actual
+           from control_servicios_institucionales c
+          where c.id_registro = $1
+            and exists (select 1
+                        from integrantes_grupo ig
+                        join grupos_proyectos g on g.id_grupo = ig.id_grupo
+                        where ig.id_estudiante = c.id_estudiante
+                          and g.id_tutor = $2
+                          and g.estado not in ('finalizado', 'suspendido'))
+          for update`,
+        [id, idTutor]
+      );
+      if (!actual[0]) {
+        throw new ApiError(404, 'Registro no encontrado o sin autorización para validarlo');
+      }
+      if (estado === 'aprobado' && actual[0].estado_actual !== 'aprobado') {
+        await comprobarMeta(
+          client,
+          actual[0].id_estudiante,
+          tipo,
+          Number(actual[0].horas_invertidas),
+          metas
+        );
+      }
+      await client.query(
+        `update control_servicios_institucionales
+            set estado = $2, comentario_tutor = $3, validado_por = $4, validado_en = now()
+          where id_registro = $1`,
+        [id, estado, comentario, idTutor]
+      );
+    }
+
+    await client.query('commit');
+    return { estado };
+  } catch (err) {
+    await client.query('rollback');
+    throw err;
+  } finally {
+    client.release();
   }
-
-  if (filas === 0) {
-    throw new ApiError(404, 'Registro no encontrado o sin autorización para validarlo');
-  }
-
-  return { estado };
 }

@@ -138,6 +138,7 @@ export async function obtenerConsolidado(filtro: FiltroConsolidado): Promise<Fil
 export interface IntegranteActa {
   cedula: string;
   nombreCompleto: string;
+  carrera: string | null;
   estadoFinal: EstadoFinal | null;
   horasDirectas: number;
   horasImpacto: number;
@@ -149,14 +150,11 @@ export interface DatosActa {
   periodo: PeriodoInfo | null;
   integrantes: IntegranteActa[];
   totales: { directas: number; impacto: number; total: number };
+  tutorFirmaUrl: string | null;
+  coordinadorFirmaUrl: string | null;
+  selloUrl: string | null;
 }
 
-/**
- * Acta de culminacion de un grupo: integrantes, horas y estado final.
- *
- * Las horas de impacto son las del periodo del grupo, porque un registro de
- * servicio no pertenece a ningun grupo concreto.
- */
 export async function obtenerDatosActa(idGrupo: string): Promise<DatosActa | null> {
   const grupo = await obtenerGrupo(idGrupo);
   if (!grupo) return null;
@@ -164,12 +162,14 @@ export async function obtenerDatosActa(idGrupo: string): Promise<DatosActa | nul
   const { rows } = await pool.query<{
     cedula: string;
     nombre_completo: string;
+    carrera: string | null;
     estado_final: EstadoFinal | null;
     horas_directas: string;
     horas_impacto: string;
   }>(
     `select u.cedula,
             u.nombre_completo,
+            u.carrera,
             ig.estado_final,
             coalesce((select sum(b.horas_invertidas) from bitacoras_comunitario b
                       where b.id_estudiante = u.id_usuario and b.id_grupo = $1
@@ -194,12 +194,28 @@ export async function obtenerDatosActa(idGrupo: string): Promise<DatosActa | nul
     return {
       cedula: r.cedula,
       nombreCompleto: r.nombre_completo,
+      carrera: r.carrera ?? null,
       estadoFinal: r.estado_final,
       horasDirectas,
       horasImpacto,
       total: horasDirectas + horasImpacto,
     };
   });
+
+  const { rows: firmas } = await pool.query<{
+    tutor_firma: string | null;
+    coord_firma: string | null;
+    sello: string | null;
+  }>(
+    `select
+       (select firma_url from usuarios where id_usuario = $1) as tutor_firma,
+       (select firma_url from usuarios where id_usuario = $2) as coord_firma,
+       coalesce(
+         (select sello_url from usuarios where id_usuario = $2 and sello_url is not null),
+         (select sello_url from usuarios where sello_url is not null order by creado_en asc limit 1)
+       ) as sello`,
+    [grupo.tutorId, grupo.coordinadorId]
+  );
 
   return {
     grupo,
@@ -213,6 +229,9 @@ export async function obtenerDatosActa(idGrupo: string): Promise<DatosActa | nul
       }),
       { directas: 0, impacto: 0, total: 0 }
     ),
+    tutorFirmaUrl: firmas[0]?.tutor_firma ?? null,
+    coordinadorFirmaUrl: firmas[0]?.coord_firma ?? null,
+    selloUrl: firmas[0]?.sello ?? null,
   };
 }
 
@@ -233,6 +252,7 @@ export interface DatosCertificado {
   idUsuario: string;
   cedula: string;
   nombreCompleto: string;
+  carrera: string | null;
   periodo: PeriodoInfo | null;
   horasDirectas: number;
   horasImpacto: number;
@@ -240,6 +260,8 @@ export interface DatosCertificado {
   metas: { directas: number; impacto: number };
   cumpleMetas: boolean;
   pendientes: number;
+  coordinadorFirmaUrl: string | null;
+  selloUrl: string | null;
 }
 
 /** Resumen de un estudiante para el certificado; `null` si no es estudiante. */
@@ -251,13 +273,17 @@ export async function obtenerDatosCertificado(
     id_usuario: string;
     cedula: string;
     nombre_completo: string;
+    carrera: string | null;
     horas_directas: string;
     horas_impacto: string;
     pendientes: string;
+    coord_firma: string | null;
+    sello: string | null;
   }>(
     `select u.id_usuario,
             u.cedula,
             u.nombre_completo,
+            u.carrera,
             coalesce((select sum(b.horas_invertidas) from bitacoras_comunitario b
                       where b.id_estudiante = u.id_usuario and b.estado = 'aprobado'
                         and ($1::int is null or b.id_grupo in (select gp.id_grupo from grupos_proyectos gp
@@ -273,7 +299,9 @@ export async function obtenerDatosCertificado(
                where b.id_estudiante = u.id_usuario and b.estado in ('pendiente', 'corregir')) +
               (select count(*) from control_servicios_institucionales c
                where c.id_estudiante = u.id_usuario and c.estado in ('pendiente', 'corregir'))
-            )::text as pendientes
+            )::text as pendientes,
+            (select firma_url from usuarios where rol in ('coordinador', 'admin') and firma_url is not null order by creado_en asc limit 1) as coord_firma,
+            (select sello_url from usuarios where sello_url is not null order by creado_en asc limit 1) as sello
      from usuarios u
      where u.id_usuario = $2 and u.rol = 'estudiante'`,
     [periodoId, idUsuario]
@@ -289,6 +317,7 @@ export async function obtenerDatosCertificado(
     idUsuario: r.id_usuario,
     cedula: r.cedula,
     nombreCompleto: r.nombre_completo,
+    carrera: r.carrera ?? null,
     periodo: await obtenerPeriodo(periodoId),
     horasDirectas,
     horasImpacto,
@@ -297,5 +326,7 @@ export async function obtenerDatosCertificado(
     cumpleMetas:
       horasDirectas >= config.horasDirectas && horasImpacto >= config.horasImpacto,
     pendientes: Number(r.pendientes),
+    coordinadorFirmaUrl: r.coord_firma ?? null,
+    selloUrl: r.sello ?? null,
   };
 }

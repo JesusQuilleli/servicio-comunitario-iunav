@@ -11,13 +11,6 @@ import { useAuthStore } from "@/stores/authStore";
 import { setSessionCookies } from "@/lib/cookies";
 import type { LoginResponse } from "@/lib/types";
 
-const DEMO_ACCOUNTS = [
-  { email: "cmendoza@iunav.edu.ve", password: "admin123", label: "Admin", rol: "Administrador" },
-  { email: "mlopez@iunav.edu.ve", password: "coord123", label: "Coordinador", rol: "Coordinador" },
-  { email: "jperez@iunav.edu.ve", password: "tutor123", label: "Tutor", rol: "Tutor" },
-  { email: "gmartinez@iunav.edu.ve", password: "est123", label: "Estudiante", rol: "Estudiante" },
-];
-
 export default function LoginPage() {
   const router = useRouter();
   const { setSession } = useAuthStore();
@@ -53,12 +46,6 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const fillDemo = (demo: (typeof DEMO_ACCOUNTS)[number]) => {
-    setEmail(demo.email);
-    setPassword(demo.password);
-    setError(null);
   };
 
   return (
@@ -181,30 +168,6 @@ export default function LoginPage() {
               )}
             </Button>
           </form>
-
-          <div className="mt-8">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="flex-1 h-px bg-border" />
-              <span className="text-xs font-medium text-muted-foreground">Cuentas de demostración</span>
-              <div className="flex-1 h-px bg-border" />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map((demo) => (
-                <button
-                  key={demo.email}
-                  type="button"
-                  onClick={() => fillDemo(demo)}
-                  className="text-left border rounded-lg px-3 py-2 hover:border-iunav-blue hover:bg-blue-50/50 transition-colors"
-                >
-                  <p className="text-xs font-semibold text-foreground">{demo.rol}</p>
-                  <p className="text-[11px] text-muted-foreground truncate">{demo.email}</p>
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-2">
-              Los datos de acceso son de prueba y se registran en el seed de la base de datos.
-            </p>
-          </div>
         </div>
       </div>
     </div>

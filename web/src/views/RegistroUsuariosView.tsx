@@ -27,6 +27,7 @@ export function RegistroUsuariosView() {
   const [cedula, setCedula] = useState("");
   const [email, setEmail] = useState("");
   const [rol, setRol] = useState<UserRole>("estudiante");
+  const [carrera, setCarrera] = useState("");
   const [password, setPassword] = useState("");
   const [confirmar, setConfirmar] = useState("");
 
@@ -60,11 +61,13 @@ export function RegistroUsuariosView() {
         email: email.trim(),
         password,
         rol,
+        carrera: rol === "estudiante" ? carrera.trim() || null : null,
       });
       setExito(`Usuario "${data.usuario.nombreCompleto}" (${rol}) registrado correctamente.`);
       setNombreCompleto("");
       setCedula("");
       setEmail("");
+      setCarrera("");
       setPassword("");
       setConfirmar("");
       setRol("estudiante");
@@ -159,6 +162,20 @@ export function RegistroUsuariosView() {
                   </select>
                 </div>
               </div>
+
+              {rol === "estudiante" && (
+                <div className="space-y-1.5">
+                  <label htmlFor="carrera" className="text-sm font-medium text-foreground">
+                    Carrera / Especialidad (opcional)
+                  </label>
+                  <Input
+                    id="carrera"
+                    placeholder="Ej. Informática, Administración de Empresas, Contaduría..."
+                    value={carrera}
+                    onChange={(e) => setCarrera(e.target.value)}
+                  />
+                </div>
+              )}
 
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
